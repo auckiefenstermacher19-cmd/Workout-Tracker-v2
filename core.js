@@ -254,6 +254,77 @@
       .sort(function (a, b) { return compareSetNumber(a.setNumber, b.setNumber); });
   }
 
+  // "<weight>x<reps> for the last N times": walks back through the earlier
+  // sessions that contain `exerciseName` (any workout day, however far apart)
+  // and counts how many in a row, newest first, had the same top set (heaviest
+  // weight, then most reps) as the most recent one. null below two.
+  function exerciseRepeatStreak(rows, exerciseName, currentSessionId, currentDate) {
+    const bySession = new Map(); // sessionId -> { date, top }
+    for (const r of (rows || [])) {
+      if (r.exercise !== exerciseName) continue;
+      if (!isEarlierSession(r, currentSessionId, currentDate)) continue;
+      const w = parseFloat(r.weight);
+      const reps = parseInt(r.reps, 10);
+      if (!(w > 0) || !(reps > 0)) continue;
+      const s = bySession.get(r.sessionId) || { date: r.date, sessionId: r.sessionId, top: null };
+      if (!s.top || w > s.top.weight || (w === s.top.weight && reps > s.top.reps)) {
+        s.top = { weight: w, reps: reps };
+      }
+      bySession.set(r.sessionId, s);
+    }
+    const sessions = [...bySession.values()].sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return String(a.sessionId) < String(b.sessionId) ? 1 : -1;
+    });
+    if (sessions.length < 2) return null;
+    const first = sessions[0].top;
+    let count = 0;
+    for (const s of sessions) {
+      if (s.top.weight !== first.weight || s.top.reps !== first.reps) break;
+      count++;
+    }
+    return count >= 2 ? { weight: first.weight, reps: first.reps, count: count } : null;
+  }
+
+  // Records page layout: one group per workout day, holding a card for EVERY
+  // exercise on that day's list (an exercise on two days shows on both; one with
+  // no records yet gets an empty card), then an "Other" group for names that
+  // have records but are on no day's list. A superset's records are filed per
+  // half, "<name> (A)" / "<name> (B)"; older files may hold the plain name.
+  // Each card: { exercise (list name), name (record name), recs }.
+  function groupRecordsByDay(days, records) {
+    const byName = new Map();
+    for (const r of (records || [])) {
+      if (!byName.has(r.exercise)) byName.set(r.exercise, []);
+      byName.get(r.exercise).push(r);
+    }
+    const placed = new Set();
+    const groups = [];
+    for (const d of (days || [])) {
+      const cards = [];
+      const seen = new Set();
+      for (const ex of (d.exercises || [])) {
+        const found = [ex.name, ex.name + ' (A)', ex.name + ' (B)'].filter(function (n) { return byName.has(n); });
+        const names = found.length ? found : [ex.name];
+        for (const n of names) {
+          if (seen.has(n)) continue;
+          seen.add(n);
+          placed.add(n);
+          cards.push({ exercise: ex.name, name: n, recs: byName.get(n) || [] });
+        }
+      }
+      groups.push({ day: d.name, cards: cards });
+    }
+    const other = [...byName.keys()].filter(function (n) { return !placed.has(n); })
+      .sort(function (a, b) { return a.localeCompare(b); });
+    if (other.length) {
+      groups.push({ day: 'Other', other: true, cards: other.map(function (n) {
+        return { exercise: n, name: n, recs: byName.get(n) };
+      }) });
+    }
+    return groups;
+  }
+
   // One boolean per entry of `currentSets`, in order: does this set beat every
   // weight logged at the same rep count (and, for supersets, the same slot)?
   // The bar starts at the pre-session best and rises as earlier sets in this
@@ -693,6 +764,8 @@
     sessionsOnDate: sessionsOnDate,
     historyFailureMessage: historyFailureMessage,
     lastSessionSets: lastSessionSets,
+    exerciseRepeatStreak: exerciseRepeatStreak,
+    groupRecordsByDay: groupRecordsByDay,
     markPersonalBests: markPersonalBests,
     rebuildSessionRows: rebuildSessionRows,
     commitReplaceSession: commitReplaceSession,

@@ -1283,13 +1283,15 @@ function applyHistoryToSingleCard(card, exerciseName, day, today) {
     });
   }
 
-  const streak = getConsecutiveStreak(state.csvRows, exerciseName, day, today);
+  // Same exercise-scoped history as Last Time: the last N times this exercise
+  // was done, whatever day and however far apart, not consecutive weeks.
+  const streak = exerciseRepeatStreak(state.csvRows, exerciseName, state.sessionId, today);
   const streakEl = card.querySelector('[data-role="streak-note"]');
   if (streak) {
     streakEl.classList.remove('hidden');
     streakEl.innerHTML =
       '<span>' + formatWeight(streak.weight) + '\u00d7' + streak.reps +
-      ' on ' + escapeHtmlIndex(exerciseName) + ' for the last ' + streak.count + ' sessions</span>';
+      ' on ' + escapeHtmlIndex(exerciseName) + ' the last ' + streak.count + ' times you did it</span>';
   } else {
     streakEl.classList.add('hidden');
     streakEl.innerHTML = '';

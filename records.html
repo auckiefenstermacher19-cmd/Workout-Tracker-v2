@@ -155,44 +155,16 @@ function renderRecords() {
     '</div>';
 
   if (recState.exercisesByDay) {
-    // Day-grouped rendering, exercises in exercises.json order within each day
-    const renderedExercises = new Set();
-
-    for (const day of DAY_ORDER) {
-      const dayExercises = recState.exercisesByDay[day] || [];
-      // A superset's records are filed per half: "<name> (A)" and "<name> (B)"
-      // (see recordExerciseName). Older files may still hold the plain name.
-      const recordNamesFor = ex => [ex.name, ex.name + ' (A)', ex.name + ' (B)'];
-      // Only show this day section if at least one of its exercises has records
-      const hasAnyRecords = dayExercises.some(ex => recordNamesFor(ex).some(n => byExercise.has(n)));
-      if (!hasAnyRecords) continue;
-
+    // Every exercise on every day's list, in exercises.json order -- shared
+    // exercises appear under each of their days, and ones with no records yet
+    // still get a card. Names with records on no list land in "Other".
+    const days = DAY_ORDER.map(name => ({ name, exercises: recState.exercisesByDay[name] || [] }));
+    for (const group of groupRecordsByDay(days, recState.records)) {
       html += '<div class="records-day-section">';
-      html += '<div class="records-day-heading" data-day="' + escapeHtml(day) + '">' + escapeHtml(day) + '</div>';
-
-      for (const ex of dayExercises) {
-        for (const n of recordNamesFor(ex)) {
-          if (!byExercise.has(n) || renderedExercises.has(n)) continue;
-          html += renderExerciseRecordCard(supersetHalfLabel(ex.name, n), byExercise.get(n));
-          renderedExercises.add(n);
-        }
-      }
-
-      html += '</div>';
-    }
-
-    // Any exercise with records that isn't in exercises.json at all
-    // (e.g. logged under a name no longer in the exercise list) still
-    // needs to be shown somewhere rather than silently dropped.
-    const orphaned = [...byExercise.keys()]
-      .filter(name => !renderedExercises.has(name))
-      .sort((a, b) => a.localeCompare(b));
-
-    if (orphaned.length > 0) {
-      html += '<div class="records-day-section">';
-      html += '<div class="records-day-heading" data-day="">Other</div>';
-      for (const name of orphaned) {
-        html += renderExerciseRecordCard(name, byExercise.get(name));
+      html += '<div class="records-day-heading" data-day="' + (group.other ? '' : escapeHtml(group.day)) + '">' +
+        escapeHtml(group.day) + '</div>';
+      for (const card of group.cards) {
+        html += renderExerciseRecordCard(supersetHalfLabel(card.exercise, card.name), card.recs);
       }
       html += '</div>';
     }
@@ -242,6 +214,10 @@ function renderExerciseRecordCard(exerciseName, recs) {
 
   let html = '<div class="record-card">';
   html += '<div class="record-card-header"><span class="record-card-name">' + escapeHtml(exerciseName) + '</span></div>';
+  if (sorted.length === 0) {
+    html += '<div class="record-empty">No records yet</div></div>';
+    return html;
+  }
   html += '<div class="record-table">';
   html += '<div class="record-row header-row"><span>Reps</span><span>Best weight</span><span>Date</span></div>';
 
