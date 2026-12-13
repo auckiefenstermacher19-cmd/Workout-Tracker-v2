@@ -79,9 +79,11 @@ GitHub Pages serves the site from the repo root. The
 Cloudflare Workers Builds deploys `cloudflare-worker/` on every push
 to `main`. It is connected once in the Cloudflare dashboard:
 **Workers & Pages -> workout-tracker-proxy -> Settings -> Build ->
-Connect**, repository `Workout-Tracker-v2`, branch `main`, root
-directory `cloudflare-worker`, deploy command `npx wrangler deploy`.
-Cloudflare manages the access itself; no API token is created.
+Connect**, repository `Workout-Tracker-v2`, branch `main`, deploy
+command `npx wrangler deploy`, and under **Advanced settings ->
+Path** `cloudflare-worker` (left at `/` the build cannot find
+`wrangler.toml`). Leave **API token** blank: Cloudflare creates and
+manages its own build token, which nobody handles or renews.
 
 Settings live in `wrangler.toml` (`ALLOWED_ORIGIN`, the seed repo,
 the `DATA` Durable Object binding). To roll back a bad deploy:
