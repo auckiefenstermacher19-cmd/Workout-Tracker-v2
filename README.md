@@ -94,6 +94,21 @@ Tests: `node --test 'tests/**/*.test.js'` (CI runs them on every PR).
 
 ---
 
+## Updates reach phones right away
+
+GitHub Pages lets browsers keep each file for 10 minutes, and a phone
+can keep a tab open for days. So every page carries a version
+(`<meta name="app-version">`, and `?v=` on its scripts and stylesheet),
+and `update-check.js` compares it with `version.json` (never cached)
+whenever the app opens or comes back on screen. If a newer version is
+published it reloads onto it, waiting until you are not typing and no
+save is in flight.
+
+After changing any page, script or stylesheet, run
+`node tools/stamp-version.js`. CI fails if you forget.
+
+---
+
 ## Adding or editing exercises
 
 The live list is stored by the Worker. Structure:
