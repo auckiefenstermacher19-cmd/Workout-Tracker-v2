@@ -1,36 +1,49 @@
 /**
- * Cloudflare Worker — GitHub API proxy for Workout Tracker
+ * Cloudflare Worker -- storage relay for Workout Tracker
  *
- * This Worker is the ONLY place the GitHub Personal Access Token
- * exists. It is stored as a Cloudflare secret (set via the
- * dashboard or `wrangler secret put`), never committed to any
- * repo, never sent to the browser.
+ * The app's three data files live in a Cloudflare Durable Object
+ * (class DataStore, binding DATA) that belongs to this Worker. No key,
+ * token or secret is needed anywhere: the Worker reaches its own
+ * storage through the binding.
  *
- * The browser calls this Worker's URL instead of api.github.com
- * directly. The Worker attaches the real Authorization header
- * server-side and relays GitHub's response back.
+ * A Durable Object is used rather than Workers KV because KV can serve
+ * a stale copy for up to a minute after a write. The app saves, then
+ * re-reads the version and saves again within seconds, so a stale read
+ * could let one save overwrite another. A Durable Object always returns
+ * the latest write.
  *
- * ── Environment variables / secrets required (set in Cloudflare) ──
- *   GITHUB_PAT     - the GitHub Personal Access Token (secret)
- *   GITHUB_OWNER   - your GitHub username (plain variable, not secret)
- *   GITHUB_REPO    - the repo name (plain variable, not secret)
- *   ALLOWED_ORIGIN - your GitHub Pages URL, e.g.
- *                    https://auckiefenstermacher19-cmd.github.io
- *                    (used for CORS; restricts who can call this Worker)
+ * First read of a file that is not stored yet copies it once from the
+ * public GitHub repo (SEED_OWNER / SEED_REPO at SEED_REF). After that,
+ * GitHub is only a backup: .github/workflows/data-backup.yml copies the
+ * /raw/* files to the repo's data-backup branch every three hours.
+ *
+ * ── Settings (wrangler.toml [vars]) ──
+ *   ALLOWED_ORIGIN - the GitHub Pages origin, for CORS
+ *   SEED_OWNER, SEED_REPO, SEED_REF - where the one-time seed copy is read
  *
  * ── Endpoints exposed to the app ──
- *   GET  /csv              -> returns { content, sha } for workout_tracker.csv
- *   PUT  /csv               body: { content, sha, message } -> writes workout_tracker.csv
- *   GET  /records           -> returns { content, sha } for personal_records.csv
- *   PUT  /records            body: { content, sha, message } -> writes personal_records.csv
- *   GET  /exercises          -> returns { content, sha } for exercises.json
- *   PUT  /exercises          body: { content, sha, message } -> writes exercises.json
- *   GET  /raw/csv            -> returns raw CSV text (workout_tracker.csv), unauthenticated passthrough
- *   GET  /raw/records        -> returns raw CSV text (personal_records.csv), unauthenticated passthrough
- *   GET  /raw/exercises      -> returns raw JSON text (exercises.json), unauthenticated passthrough
+ *   GET  /csv              -> { content, sha } for workout_tracker.csv
+ *   PUT  /csv               body: { content, sha, message } -> writes it
+ *   GET  /records           -> { content, sha } for personal_records.csv
+ *   PUT  /records            body: { content, sha, message }
+ *   GET  /exercises          -> { content, sha } for exercises.json
+ *   PUT  /exercises          body: { content, sha, message }
+ *   GET  /raw/csv, /raw/records, /raw/exercises -> the file as plain text
+ *
+ * "sha" is the SHA-1 of the file's text. A PUT whose sha is not the
+ * stored file's current sha gets 409, which the app retries on fresh
+ * data, so two saves can never silently overwrite each other.
  */
 
-const GITHUB_API_BASE = 'https://api.github.com';
+const FILES = {
+  csv: 'workout_tracker.csv',
+  records: 'personal_records.csv',
+  exercises: 'exercises.json',
+};
+
+const FILE_NAMES = new Set(Object.values(FILES));
+
+class SeedError extends Error {}
 
 function corsHeaders(env) {
   return {
@@ -40,178 +53,160 @@ function corsHeaders(env) {
   };
 }
 
-function jsonResponse(data, status, env) {
+function jsonResponse(data, status) {
   return new Response(JSON.stringify(data), {
     status: status || 200,
-    headers: {
-      'Content-Type': 'application/json',
-      ...corsHeaders(env),
-    },
+    headers: { 'Content-Type': 'application/json' },
   });
 }
 
-function textResponse(text, status, env) {
+function textResponse(text, status) {
   return new Response(text, {
     status: status || 200,
-    headers: {
-      'Content-Type': 'text/plain; charset=utf-8',
-      ...corsHeaders(env),
-    },
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
   });
 }
 
-async function githubFetch(env, path, options) {
-  options = options || {};
-  const url = GITHUB_API_BASE + path;
-  const headers = Object.assign(
-    {
-      'Authorization': 'token ' + env.GITHUB_PAT,
-      'Accept': 'application/vnd.github.v3+json',
-      'User-Agent': 'workout-tracker-worker',
-    },
-    options.headers || {}
-  );
-
-  return fetch(url, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body,
-  });
+function withCors(res, env) {
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(corsHeaders(env))) out.headers.set(k, v);
+  return out;
 }
 
-// GitHub returns base64 of UTF-8 bytes. atob() alone yields one char per byte
-// (Latin-1), which garbled any non-ASCII name -- e.g. an iPhone smart
-// apostrophe in "Farmer’s Carry" -- and the garbling grew on every save,
-// because the write path encodes UTF-8. Decode the bytes as UTF-8 to match.
-function decodeBase64Utf8(b64) {
-  const bin = atob(b64.replace(/\n/g, ''));
-  return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+// Text is hashed as UTF-8 bytes, so names with non-ASCII characters
+// (an iPhone smart apostrophe in "Farmer’s Carry") get a stable sha.
+async function sha1Hex(text) {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest('SHA-1', bytes);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function handleGetFile(env, filePath) {
-  const res = await githubFetch(env, '/repos/' + env.GITHUB_OWNER + '/' + env.GITHUB_REPO + '/contents/' + filePath);
-
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    return jsonResponse({ error: 'GitHub read failed', status: res.status, message: body.message }, res.status, env);
+/**
+ * The Durable Object holding the three files. One instance (named
+ * "data") serves every request, so reads and writes happen in order.
+ */
+export class DataStore {
+  constructor(state, env) {
+    this.storage = state.storage;
+    this.env = env;
+    this.seeding = new Map(); // file -> promise, so two first reads seed once
   }
 
-  const json = await res.json();
-  // Decode base64 content here on the server so the app gets plain text directly
-  const decoded = decodeBase64Utf8(json.content);
-
-  return jsonResponse({ content: decoded, sha: json.sha }, 200, env);
-}
-
-async function handlePutFile(env, filePath, requestBody) {
-  let parsed;
-  try {
-    parsed = JSON.parse(requestBody);
-  } catch (e) {
-    return jsonResponse({ error: 'Invalid JSON body' }, 400, env);
+  async load(file) {
+    const stored = await this.storage.get('file:' + file);
+    if (stored) return stored;
+    if (!this.seeding.has(file)) {
+      this.seeding.set(file, this.seed(file).finally(() => this.seeding.delete(file)));
+    }
+    return this.seeding.get(file);
   }
 
-  const { content, sha, message } = parsed;
-
-  if (typeof content !== 'string' || typeof sha !== 'string') {
-    return jsonResponse({ error: 'content and sha are required' }, 400, env);
+  async seed(file) {
+    const env = this.env;
+    const url = 'https://raw.githubusercontent.com/' + env.SEED_OWNER + '/' +
+      env.SEED_REPO + '/' + (env.SEED_REF || 'main') + '/' + file;
+    const res = await fetch(url, { headers: { 'User-Agent': 'workout-tracker-worker' } });
+    if (!res.ok) {
+      throw new SeedError('Seed copy from GitHub failed: ' + res.status + ' for ' + file);
+    }
+    const content = await res.text();
+    if (!content.trim()) throw new SeedError('Seed copy from GitHub was empty for ' + file);
+    // A save may have landed while the seed was downloading; never overwrite it.
+    const landed = await this.storage.get('file:' + file);
+    if (landed) return landed;
+    const record = { content, sha: await sha1Hex(content), updated: new Date().toISOString(), message: 'Seed from GitHub' };
+    await this.storage.put('file:' + file, record);
+    return record;
   }
 
-  const encoded = btoa(unescape(encodeURIComponent(content)));
+  async fetch(request) {
+    const url = new URL(request.url);
+    const [, mode, file] = url.pathname.split('/'); // /get|put|raw/<file>
+    if (!FILE_NAMES.has(file)) return jsonResponse({ error: 'Unknown file' }, 404);
 
-  const res = await githubFetch(env, '/repos/' + env.GITHUB_OWNER + '/' + env.GITHUB_REPO + '/contents/' + filePath, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message: message || ('Update ' + filePath),
-      content: encoded,
-      sha: sha,
-      branch: 'main',
-    }),
-  });
-
-  const json = await res.json().catch(() => ({}));
-
-  if (!res.ok) {
-    return jsonResponse({ error: 'GitHub write failed', status: res.status, message: json.message }, res.status, env);
+    try {
+      if (mode === 'get') {
+        const rec = await this.load(file);
+        return jsonResponse({ content: rec.content, sha: rec.sha });
+      }
+      if (mode === 'raw') {
+        const rec = await this.load(file);
+        return textResponse(rec.content);
+      }
+      if (mode === 'put') return await this.put(file, await request.text());
+    } catch (err) {
+      if (err instanceof SeedError) return jsonResponse({ error: 'Storage read failed', message: err.message }, 502);
+      throw err;
+    }
+    return jsonResponse({ error: 'Not found' }, 404);
   }
 
-  return jsonResponse({ success: true, sha: json.content ? json.content.sha : null }, 200, env);
-}
+  async put(file, body) {
+    let parsed;
+    try {
+      parsed = JSON.parse(body);
+    } catch (e) {
+      return jsonResponse({ error: 'Invalid JSON body' }, 400);
+    }
+    const { content, sha, message } = parsed || {};
+    if (typeof content !== 'string' || typeof sha !== 'string') {
+      return jsonResponse({ error: 'content and sha are required' }, 400);
+    }
 
-async function handleRawFile(env, filePath) {
-  // Raw passthrough using the same authenticated contents endpoint
-  // (works even if the underlying repo is private, unlike
-  // raw.githubusercontent.com which requires the repo to be public
-  // for unauthenticated access).
-  const res = await githubFetch(env, '/repos/' + env.GITHUB_OWNER + '/' + env.GITHUB_REPO + '/contents/' + filePath);
+    const current = await this.load(file);
+    if (sha !== current.sha) {
+      return jsonResponse({
+        error: 'Conflict',
+        status: 409,
+        message: file + ' is at ' + current.sha + ' but this save expected ' + sha,
+      }, 409);
+    }
 
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    return textResponse('ERROR: ' + (body.message || res.statusText), res.status, env);
+    const newSha = await sha1Hex(content);
+    await this.storage.put('file:' + file, {
+      content,
+      sha: newSha,
+      updated: new Date().toISOString(),
+      message: typeof message === 'string' ? message : 'Update ' + file,
+    });
+    return jsonResponse({ success: true, sha: newSha });
   }
-
-  const json = await res.json();
-  const decoded = decodeBase64Utf8(json.content);
-
-  return textResponse(decoded, 200, env);
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const path = url.pathname;
     const method = request.method;
 
-    // CORS preflight
     if (method === 'OPTIONS') {
       return new Response(null, { headers: corsHeaders(env) });
     }
 
+    // /csv, /records, /exercises (GET or PUT) and /raw/<name> (GET)
+    const parts = url.pathname.split('/').filter(Boolean);
+    let mode = null;
+    let file = null;
+    if (parts.length === 1 && FILES[parts[0]]) {
+      file = FILES[parts[0]];
+      mode = method === 'GET' ? 'get' : method === 'PUT' ? 'put' : null;
+    } else if (parts.length === 2 && parts[0] === 'raw' && FILES[parts[1]] && method === 'GET') {
+      file = FILES[parts[1]];
+      mode = 'raw';
+    }
+
+    if (!mode) {
+      return withCors(jsonResponse({ error: 'Not found', path: url.pathname }, 404), env);
+    }
+
     try {
-      if (path === '/csv' && method === 'GET') {
-        return await handleGetFile(env, 'workout_tracker.csv');
-      }
-
-      if (path === '/csv' && method === 'PUT') {
-        const body = await request.text();
-        return await handlePutFile(env, 'workout_tracker.csv', body);
-      }
-
-      if (path === '/records' && method === 'GET') {
-        return await handleGetFile(env, 'personal_records.csv');
-      }
-
-      if (path === '/records' && method === 'PUT') {
-        const body = await request.text();
-        return await handlePutFile(env, 'personal_records.csv', body);
-      }
-
-      if (path === '/exercises' && method === 'GET') {
-        return await handleGetFile(env, 'exercises.json');
-      }
-
-      if (path === '/exercises' && method === 'PUT') {
-        const body = await request.text();
-        return await handlePutFile(env, 'exercises.json', body);
-      }
-
-      if (path === '/raw/csv' && method === 'GET') {
-        return await handleRawFile(env, 'workout_tracker.csv');
-      }
-
-      if (path === '/raw/records' && method === 'GET') {
-        return await handleRawFile(env, 'personal_records.csv');
-      }
-
-      if (path === '/raw/exercises' && method === 'GET') {
-        return await handleRawFile(env, 'exercises.json');
-      }
-
-      return jsonResponse({ error: 'Not found', path: path }, 404, env);
-
+      const stub = env.DATA.get(env.DATA.idFromName('data'));
+      const res = await stub.fetch('https://data/' + mode + '/' + file, {
+        method: mode === 'put' ? 'PUT' : 'GET',
+        body: mode === 'put' ? await request.text() : undefined,
+      });
+      return withCors(res, env);
     } catch (err) {
-      return jsonResponse({ error: 'Worker exception', message: err.message }, 500, env);
+      return withCors(jsonResponse({ error: 'Worker exception', message: err.message }, 500), env);
     }
   },
 };

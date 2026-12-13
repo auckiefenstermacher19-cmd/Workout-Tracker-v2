@@ -1,8 +1,8 @@
 'use strict';
 
-/* ── GitHub API access via Cloudflare Worker proxy ───────────────
-   The Worker holds the GitHub PAT as a server-side secret. The
-   browser never sees it. WORKER_CONFIG.baseUrl points at your
+/* ── Data access via the Cloudflare Worker ───────────────────────
+   The Worker stores the data files in its own storage; no key or
+   secret is involved. WORKER_CONFIG.baseUrl points at the
    deployed Worker (set in config.js). All functions below keep
    the same names and signatures as before, so nothing in
    index.html / dashboard.html / records.html needs to change. */
@@ -795,7 +795,7 @@ function createAutosaveEngine(opts) {
 /**
  * withConflictRetry(fn, attempts)
  * Runs fn (which must re-read the file and its sha itself) and retries when
- * the write loses a race and GitHub answers 409 -- e.g. the previous save
+ * the write loses a race and the Worker answers 409 -- e.g. the previous save
  * from Back is still landing when you Resume and type, or a second device.
  */
 async function withConflictRetry(fn, attempts) {

@@ -1,0 +1,21 @@
+# Deployed by Cloudflare Workers Builds on every push to main
+# (Cloudflare dashboard: workout-tracker-proxy > Settings > Build,
+# root directory "cloudflare-worker"). No API token or secret is used.
+name = "workout-tracker-proxy"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGIN = "https://auckiefenstermacher19-cmd.github.io"
+SEED_OWNER = "auckiefenstermacher19-cmd"
+SEED_REPO = "Workout-Tracker-v2"
+SEED_REF = "main"
+
+[[durable_objects.bindings]]
+name = "DATA"
+class_name = "DataStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DataStore"]
