@@ -1734,8 +1734,9 @@ p, li {
 }
 
 /* ── Keyboard bar (logger) ───────────────────────────────────────
-   Pinned to the top of the on-screen keyboard by index.html, which sets
-   its translateY from visualViewport. While typing, the session header
+   Two floating pills pinned above the on-screen keyboard by index.html,
+   which sets translateY from visualViewport. The row itself lets taps
+   through; only the pills catch them. While typing, the session header
    and footer are hidden so more of the table fits above the keyboard. */
 .kb-bar {
   position: fixed;
@@ -1745,31 +1746,42 @@ p, li {
   z-index: 200;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-3), env(safe-area-inset-left, 0px));
-  background: var(--bg-card);
-  border-top: 1px solid var(--border-strong);
+  justify-content: space-between;
+  padding: 0 max(var(--space-3), env(safe-area-inset-right, 0px)) 0 max(var(--space-3), env(safe-area-inset-left, 0px));
+  pointer-events: none;
   will-change: transform;
 }
 .kb-bar.hidden { display: none; }
+.kb-bar-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px;
+  background: rgba(40, 40, 50, 0.92);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
 .kb-bar-btn {
-  min-width: var(--tap-min);
+  min-width: 52px;
   min-height: var(--tap-min);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-hover);
   color: var(--text-primary);
   font: inherit;
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: 1.375rem;
+  font-weight: 700;
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
 }
-.kb-bar-btn:active { background: var(--bg-hover); }
+.kb-bar-btn:active { background: var(--accent-dim); }
 .kb-bar-btn:disabled { opacity: 0.35; }
-.kb-bar-status { margin-left: auto; }
 .kb-bar-done {
   font-size: 0.9375rem;
   color: var(--accent);
