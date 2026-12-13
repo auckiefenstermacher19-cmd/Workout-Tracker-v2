@@ -1732,3 +1732,49 @@ p, li {
 .cal-sheet {
   padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
 }
+
+/* ── Keyboard bar (logger) ───────────────────────────────────────
+   Pinned to the top of the on-screen keyboard by index.html, which sets
+   its translateY from visualViewport. While typing, the session header
+   and footer are hidden so more of the table fits above the keyboard. */
+.kb-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-3), env(safe-area-inset-left, 0px));
+  background: var(--bg-card);
+  border-top: 1px solid var(--border-strong);
+  will-change: transform;
+}
+.kb-bar.hidden { display: none; }
+.kb-bar-btn {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 1.25rem;
+  font-weight: 600;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.kb-bar-btn:active { background: var(--bg-hover); }
+.kb-bar-btn:disabled { opacity: 0.35; }
+.kb-bar-status { margin-left: auto; }
+.kb-bar-done {
+  font-size: 0.9375rem;
+  color: var(--accent);
+}
+body.typing .session-header,
+body.typing .session-footer { display: none; }
+/* Room to scroll the last set above the bar. */
+body.typing .exercise-list { padding-bottom: 50vh; }

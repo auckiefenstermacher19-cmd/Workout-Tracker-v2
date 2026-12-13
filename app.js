@@ -971,12 +971,25 @@ function serializeSessionForStorage(sessionEntryEl, workoutDay) {
   return { day: workoutDay, order: dedupeOrder(orderNames), exercises: exercises };
 }
 
+/**
+ * adjacentSetInput(inputs, current, dir)
+ * The set box before (dir -1) or after (dir +1) `current` in screen order, or
+ * null at either end. `inputs` is every visible weight/reps box, top to bottom.
+ * Drives the up/down arrows of the bar above the keyboard.
+ */
+function adjacentSetInput(inputs, current, dir) {
+  const i = inputs.indexOf(current);
+  if (i === -1) return inputs.length ? inputs[dir > 0 ? 0 : inputs.length - 1] : null;
+  const j = i + (dir > 0 ? 1 : -1);
+  return j >= 0 && j < inputs.length ? inputs[j] : null;
+}
+
 // Node-only export for unit tests. In the browser this block is skipped and every
 // function above stays a plain global (core.js globals like csvField resolve at call
 // time exactly as before). No behavior change for the PWA.
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     serializeRecordsCSV, parseRecordsCSV, escapeHtml, computeAllTimeRecords,
-    serializeSessionForStorage, buildExercisesMapFromDOM
+    serializeSessionForStorage, buildExercisesMapFromDOM, adjacentSetInput
   };
 }
