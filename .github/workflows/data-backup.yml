@@ -1,0 +1,68 @@
+name: Data backup
+
+# The live data lives in the Cloudflare Worker's storage. Every three hours
+# this copies the three files from the Worker's /raw/* routes and commits any
+# change to the data-backup branch, so GitHub keeps a dated history.
+# It goes to its own branch because main's protection requires a CI check
+# that a bot push cannot satisfy. Uses only the built-in GITHUB_TOKEN.
+#
+# A red run means no backup was taken: the Worker did not answer, a file came
+# back empty or malformed, or the workout log shrank by more than a fifth
+# (the old copy is kept and nothing is committed).
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      WORKER: https://workout-tracker-proxy.auckiefenstermacher19.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the live files
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/backup"
+          cd "$RUNNER_TEMP/backup"
+          curl -fsS --retry 3 "$WORKER/raw/csv"       -o workout_tracker.csv
+          curl -fsS --retry 3 "$WORKER/raw/records"   -o personal_records.csv
+          curl -fsS --retry 3 "$WORKER/raw/exercises" -o exercises.json
+          head -1 workout_tracker.csv  | grep -q '^Date,'     || { echo "::error::workout_tracker.csv is malformed"; exit 1; }
+          head -1 personal_records.csv | grep -q '^Exercise,' || { echo "::error::personal_records.csv is malformed"; exit 1; }
+          python3 -c "import json,sys; json.load(open('exercises.json'))" || { echo "::error::exercises.json is not valid JSON"; exit 1; }
+
+      - name: Commit changes to data-backup
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --quiet origin data-backup; then
+            git checkout -B data-backup FETCH_HEAD
+          else
+            git checkout -b data-backup
+          fi
+          old=$(wc -l < workout_tracker.csv)
+          new=$(wc -l < "$RUNNER_TEMP/backup/workout_tracker.csv")
+          if [ "$new" -lt $(( old * 4 / 5 )) ]; then
+            echo "::error::workout log shrank from $old to $new lines; not backing up over the old copy"
+            exit 1
+          fi
+          cp "$RUNNER_TEMP/backup/workout_tracker.csv" "$RUNNER_TEMP/backup/personal_records.csv" "$RUNNER_TEMP/backup/exercises.json" .
+          git add workout_tracker.csv personal_records.csv exercises.json
+          if git diff --cached --quiet; then
+            echo "No changes since the last backup."
+            exit 0
+          fi
+          git commit -m "Backup workout data — $(date -u +%Y-%m-%d\ %H:%M) UTC"
+          git push origin data-backup

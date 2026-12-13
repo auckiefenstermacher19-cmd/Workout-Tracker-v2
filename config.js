@@ -1,10 +1,9 @@
 // -----------------------------------------------------------------
 //  config.js -- Workout Tracker configuration
 //
-//  This file contains NO secrets. The GitHub token lives only in
-//  your Cloudflare Worker's environment, set via the Cloudflare
-//  dashboard or `wrangler secret put GITHUB_PAT`. The browser only
-//  ever talks to your Worker, never to api.github.com directly.
+//  This file contains NO secrets, and none exist: the Cloudflare
+//  Worker keeps the data in its own storage. The browser only
+//  talks to the Worker.
 // -----------------------------------------------------------------
 
 var WORKER_CONFIG = {
