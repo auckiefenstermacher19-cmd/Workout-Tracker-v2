@@ -1734,10 +1734,10 @@ p, li {
 }
 
 /* ── Keyboard bar (logger) ───────────────────────────────────────
-   Two floating pills pinned above the on-screen keyboard by index.html,
-   which sets translateY from visualViewport. The row itself lets taps
-   through; only the pills catch them. While typing, the session header
-   and footer are hidden so more of the table fits above the keyboard. */
+   A thin strip on top of the on-screen keyboard, styled like iPhone's
+   classic form bar (chevrons left, Done right). index.html pins it with
+   translateY from visualViewport. While typing, the session header shrinks
+   to one slim row (back, day, save status) and the footer hides. */
 .kb-bar {
   position: fixed;
   top: 0;
@@ -1746,47 +1746,51 @@ p, li {
   z-index: 200;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 max(var(--space-3), env(safe-area-inset-right, 0px)) 0 max(var(--space-3), env(safe-area-inset-left, 0px));
-  pointer-events: none;
+  height: 44px;
+  padding: 0 max(6px, env(safe-area-inset-right, 0px)) 0 max(6px, env(safe-area-inset-left, 0px));
+  background: rgba(44, 44, 46, 0.94);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border-top: 0.5px solid rgba(255, 255, 255, 0.12);
   will-change: transform;
 }
 .kb-bar.hidden { display: none; }
-.kb-bar-group {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 6px;
-  background: rgba(40, 40, 50, 0.92);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  pointer-events: auto;
-}
 .kb-bar-btn {
-  min-width: 52px;
-  min-height: var(--tap-min);
-  padding: 0 var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
   border: none;
-  border-radius: 999px;
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  background: none;
+  color: #0a84ff;
   font: inherit;
-  font-size: 1.375rem;
-  font-weight: 700;
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
-.kb-bar-btn:active { background: var(--accent-dim); }
-.kb-bar-btn:disabled { opacity: 0.35; }
+.kb-bar-btn:active { opacity: 0.5; }
+.kb-bar-btn:disabled { color: rgba(235, 235, 245, 0.3); }
 .kb-bar-done {
-  font-size: 0.9375rem;
-  color: var(--accent);
+  margin-left: auto;
+  font-size: 17px;
+  font-weight: 600;
 }
-body.typing .session-header,
+body.typing .session-header {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 4px);
+  padding-bottom: 4px;
+  min-height: 0;
+  gap: var(--space-2);
+}
+body.typing .session-header .btn-icon {
+  min-width: 36px;
+  min-height: 36px;
+  width: 36px;
+  height: 36px;
+}
+body.typing .session-day-badge { display: none; }
 body.typing .session-footer { display: none; }
 /* Room to scroll the last set above the bar. */
 body.typing .exercise-list { padding-bottom: 50vh; }
