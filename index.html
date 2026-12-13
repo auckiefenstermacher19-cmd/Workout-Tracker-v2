@@ -91,17 +91,23 @@
 </div>
 
 
-<!-- Bar above the keyboard while a set box is focused: up/down to move
-     between boxes, the save status (the header is hidden while typing),
-     and Done to close the keyboard. -->
-<div class="kb-bar hidden" id="kb-bar" aria-label="Set navigation">
-  <button type="button" class="kb-bar-btn" id="kb-prev" aria-label="Previous box">&uarr;</button>
-  <button type="button" class="kb-bar-btn" id="kb-next" aria-label="Next box">&darr;</button>
-  <span class="save-status kb-bar-status" id="kb-status" data-state="idle">
-    <span class="save-status-dot"></span>
-    <span id="kb-status-text">No changes</span>
-  </span>
-  <button type="button" class="kb-bar-btn kb-bar-done" id="kb-done">Done</button>
+<!-- Floating controls above the keyboard while a set box is focused:
+     up/down on the left to move between boxes; the save status (the header
+     is hidden while typing) and Done on the right. On iPhone they sit above
+     Safari's own floating AutoFill pill (key / card / location), which a
+     page cannot move or remove. -->
+<div class="kb-bar hidden" id="kb-bar">
+  <div class="kb-bar-group" role="group" aria-label="Move between sets">
+    <button type="button" class="kb-bar-btn" id="kb-prev" aria-label="Previous box">&uarr;</button>
+    <button type="button" class="kb-bar-btn" id="kb-next" aria-label="Next box">&darr;</button>
+  </div>
+  <div class="kb-bar-group kb-bar-end">
+    <span class="save-status kb-bar-status" id="kb-status" data-state="idle">
+      <span class="save-status-dot"></span>
+      <span id="kb-status-text">No changes</span>
+    </span>
+    <button type="button" class="kb-bar-btn kb-bar-done" id="kb-done">Done</button>
+  </div>
 </div>
 
 <script src="config.js"></script>
@@ -1329,10 +1335,17 @@ function applyHistoryToSingleCard(card, exerciseName, day, today) {
   function isSetInput(el) {
     return !!(el && el.classList && el.classList.contains('set-input') && list.contains(el));
   }
+  // iPhone Safari floats its AutoFill pill over the page just above the
+  // keyboard; lift the controls clear of it.
+  const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const LIFT = IS_IOS ? 56 : 8;
+  function keyboardTop() {
+    return vv ? vv.offsetTop + vv.height : window.innerHeight;
+  }
   function place() {
     if (bar.classList.contains('hidden')) return;
-    const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-    bar.style.transform = 'translateY(' + Math.round(bottom - bar.offsetHeight) + 'px)';
+    bar.style.transform = 'translateY(' + Math.round(keyboardTop() - LIFT - bar.offsetHeight) + 'px)';
   }
   function refreshArrows() {
     const inputs = visibleInputs();
@@ -1358,7 +1371,7 @@ function applyHistoryToSingleCard(card, exerciseName, day, today) {
     // Keep the new box clear of the bar and keyboard.
     const r = target.getBoundingClientRect();
     const viewTop = vv ? vv.offsetTop : 0;
-    const viewBottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - bar.offsetHeight - 16;
+    const viewBottom = keyboardTop() - LIFT - bar.offsetHeight - 16;
     if (r.bottom > viewBottom || r.top < viewTop + 16) {
       window.scrollBy({ top: r.top - (viewTop + (viewBottom - viewTop) / 3), behavior: 'smooth' });
     }
