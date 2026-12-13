@@ -91,6 +91,19 @@
 </div>
 
 
+<!-- Bar above the keyboard while a set box is focused: up/down to move
+     between boxes, the save status (the header is hidden while typing),
+     and Done to close the keyboard. -->
+<div class="kb-bar hidden" id="kb-bar" aria-label="Set navigation">
+  <button type="button" class="kb-bar-btn" id="kb-prev" aria-label="Previous box">&uarr;</button>
+  <button type="button" class="kb-bar-btn" id="kb-next" aria-label="Next box">&darr;</button>
+  <span class="save-status kb-bar-status" id="kb-status" data-state="idle">
+    <span class="save-status-dot"></span>
+    <span id="kb-status-text">No changes</span>
+  </span>
+  <button type="button" class="kb-bar-btn kb-bar-done" id="kb-done">Done</button>
+</div>
+
 <script src="config.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>
@@ -1295,6 +1308,105 @@ function applyHistoryToSingleCard(card, exerciseName, day, today) {
     streakEl.innerHTML = '';
   }
 }
+
+// ── Keyboard bar ─────────────────────────────────────────────────
+// While a weight/reps box has focus: hide the session header (more of the
+// table shows), and pin a bar to the top of the keyboard with up/down
+// arrows. The buttons act on pointerdown with preventDefault, so the box
+// keeps focus and the keyboard stays open while focus moves.
+(function setupKeyboardBar() {
+  const bar = document.getElementById('kb-bar');
+  const prev = document.getElementById('kb-prev');
+  const next = document.getElementById('kb-next');
+  const done = document.getElementById('kb-done');
+  const list = document.getElementById('exercise-list');
+  const vv = window.visualViewport;
+
+  function visibleInputs() {
+    return Array.from(list.querySelectorAll('input.set-input'))
+      .filter(el => el.offsetParent !== null && !el.disabled);
+  }
+  function isSetInput(el) {
+    return !!(el && el.classList && el.classList.contains('set-input') && list.contains(el));
+  }
+  function place() {
+    if (bar.classList.contains('hidden')) return;
+    const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    bar.style.transform = 'translateY(' + Math.round(bottom - bar.offsetHeight) + 'px)';
+  }
+  function refreshArrows() {
+    const inputs = visibleInputs();
+    const cur = document.activeElement;
+    prev.disabled = !adjacentSetInput(inputs, cur, -1);
+    next.disabled = !adjacentSetInput(inputs, cur, 1);
+  }
+  function show() {
+    document.body.classList.add('typing');
+    bar.classList.remove('hidden');
+    refreshArrows();
+    place();
+  }
+  function hide() {
+    document.body.classList.remove('typing');
+    bar.classList.add('hidden');
+  }
+  function move(dir) {
+    const target = adjacentSetInput(visibleInputs(), document.activeElement, dir);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.select && target.select();
+    // Keep the new box clear of the bar and keyboard.
+    const r = target.getBoundingClientRect();
+    const viewTop = vv ? vv.offsetTop : 0;
+    const viewBottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - bar.offsetHeight - 16;
+    if (r.bottom > viewBottom || r.top < viewTop + 16) {
+      window.scrollBy({ top: r.top - (viewTop + (viewBottom - viewTop) / 3), behavior: 'smooth' });
+    }
+    refreshArrows();
+  }
+
+  function press(btn, fn) {
+    btn.addEventListener('pointerdown', e => { e.preventDefault(); fn(); });
+    // Keyboard and screen-reader activation (no pointer involved).
+    btn.addEventListener('click', e => { if (e.detail === 0) fn(); });
+  }
+  press(prev, () => move(-1));
+  press(next, () => move(1));
+  // Closing the bar brings the header and footer back, and the tap's own
+  // click would then land on whatever appears under the finger (e.g.
+  // Complete Workout). Swallow that one click.
+  function swallowNextClick() {
+    const stop = e => { e.preventDefault(); e.stopPropagation(); };
+    document.addEventListener('click', stop, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener('click', stop, { capture: true }), 600);
+  }
+  press(done, () => {
+    swallowNextClick();
+    if (document.activeElement) document.activeElement.blur();
+    hide();
+  });
+
+  list.addEventListener('focusin', e => { if (isSetInput(e.target)) show(); });
+  list.addEventListener('focusout', () => {
+    setTimeout(() => { if (!isSetInput(document.activeElement)) hide(); }, 0);
+  });
+  if (vv) {
+    vv.addEventListener('resize', place);
+    vv.addEventListener('scroll', place);
+  }
+
+  // Mirror the header's save status, since the header is hidden while typing.
+  const src = document.getElementById('save-status');
+  const srcText = document.getElementById('save-status-text');
+  const dst = document.getElementById('kb-status');
+  const dstText = document.getElementById('kb-status-text');
+  function mirror() {
+    dst.dataset.state = src.dataset.state;
+    dstText.textContent = srcText.textContent;
+  }
+  new MutationObserver(mirror).observe(src, { attributes: true, childList: true, subtree: true, characterData: true });
+  mirror();
+})();
 </script>
 
 </body>
