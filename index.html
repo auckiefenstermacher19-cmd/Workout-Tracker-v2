@@ -91,23 +91,13 @@
 </div>
 
 
-<!-- Floating controls above the keyboard while a set box is focused:
-     up/down on the left to move between boxes; the save status (the header
-     is hidden while typing) and Done on the right. On iPhone they sit above
-     Safari's own floating AutoFill pill (key / card / location), which a
-     page cannot move or remove. -->
-<div class="kb-bar hidden" id="kb-bar">
-  <div class="kb-bar-group" role="group" aria-label="Move between sets">
-    <button type="button" class="kb-bar-btn" id="kb-prev" aria-label="Previous box">&uarr;</button>
-    <button type="button" class="kb-bar-btn" id="kb-next" aria-label="Next box">&darr;</button>
-  </div>
-  <div class="kb-bar-group kb-bar-end">
-    <span class="save-status kb-bar-status" id="kb-status" data-state="idle">
-      <span class="save-status-dot"></span>
-      <span id="kb-status-text">No changes</span>
-    </span>
-    <button type="button" class="kb-bar-btn kb-bar-done" id="kb-done">Done</button>
-  </div>
+<!-- Bar on top of the keyboard while a set box is focused, styled like
+     iPhone's classic form bar: up/down chevrons on the left move between
+     boxes, Done on the right closes the keyboard. -->
+<div class="kb-bar hidden" id="kb-bar" role="toolbar" aria-label="Move between sets">
+  <button type="button" class="kb-bar-btn" id="kb-prev" aria-label="Previous box"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 15l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button type="button" class="kb-bar-btn" id="kb-next" aria-label="Next box"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button type="button" class="kb-bar-btn kb-bar-done" id="kb-done">Done</button>
 </div>
 
 <script src="config.js"></script>
@@ -975,6 +965,7 @@ function createSetGridRow(num, lastSetData, weightVal, repsVal, isSuperset, weig
     wInput.type = 'number';
     wInput.inputMode = 'decimal';
     wInput.placeholder = '0';
+    wInput.autocomplete = 'off';  // ask iOS not to offer AutoFill (passwords, cards, address)
     wInput.value = wVal || '';
     wInput.min = '0';
     wInput.step = '2.5';
@@ -989,6 +980,7 @@ function createSetGridRow(num, lastSetData, weightVal, repsVal, isSuperset, weig
     rInput.type = 'number';
     rInput.inputMode = 'numeric';
     rInput.placeholder = '0';
+    rInput.autocomplete = 'off';  // ask iOS not to offer AutoFill (passwords, cards, address)
     rInput.value = rVal || '';
     rInput.min = '0';
     rInput.step = '1';
@@ -1335,17 +1327,12 @@ function applyHistoryToSingleCard(card, exerciseName, day, today) {
   function isSetInput(el) {
     return !!(el && el.classList && el.classList.contains('set-input') && list.contains(el));
   }
-  // iPhone Safari floats its AutoFill pill over the page just above the
-  // keyboard; lift the controls clear of it.
-  const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const LIFT = IS_IOS ? 56 : 8;
   function keyboardTop() {
     return vv ? vv.offsetTop + vv.height : window.innerHeight;
   }
   function place() {
     if (bar.classList.contains('hidden')) return;
-    bar.style.transform = 'translateY(' + Math.round(keyboardTop() - LIFT - bar.offsetHeight) + 'px)';
+    bar.style.transform = 'translateY(' + Math.round(keyboardTop() - bar.offsetHeight) + 'px)';
   }
   function refreshArrows() {
     const inputs = visibleInputs();
@@ -1370,8 +1357,9 @@ function applyHistoryToSingleCard(card, exerciseName, day, today) {
     target.select && target.select();
     // Keep the new box clear of the bar and keyboard.
     const r = target.getBoundingClientRect();
-    const viewTop = vv ? vv.offsetTop : 0;
-    const viewBottom = keyboardTop() - LIFT - bar.offsetHeight - 16;
+    const header = document.querySelector('.session-header');
+    const viewTop = (vv ? vv.offsetTop : 0) + (header ? header.offsetHeight : 0);
+    const viewBottom = keyboardTop() - bar.offsetHeight - 16;
     if (r.bottom > viewBottom || r.top < viewTop + 16) {
       window.scrollBy({ top: r.top - (viewTop + (viewBottom - viewTop) / 3), behavior: 'smooth' });
     }
@@ -1408,17 +1396,6 @@ function applyHistoryToSingleCard(card, exerciseName, day, today) {
     vv.addEventListener('scroll', place);
   }
 
-  // Mirror the header's save status, since the header is hidden while typing.
-  const src = document.getElementById('save-status');
-  const srcText = document.getElementById('save-status-text');
-  const dst = document.getElementById('kb-status');
-  const dstText = document.getElementById('kb-status-text');
-  function mirror() {
-    dst.dataset.state = src.dataset.state;
-    dstText.textContent = srcText.textContent;
-  }
-  new MutationObserver(mirror).observe(src, { attributes: true, childList: true, subtree: true, characterData: true });
-  mirror();
 })();
 </script>
 
